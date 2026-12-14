@@ -2,7 +2,13 @@
 // Neon-backed report persistence — web mode parallel to src/lib/reports.ts (local mode).
 // All functions filter by user_id (session.user.email) — reports are private per-user.
 import { prisma } from '@/lib/db';
-import type { AnalysisResult, StoredReport, TechnicalSnapshot } from '@/lib/types';
+import type {
+  AnalysisResult,
+  InsiderSnapshot,
+  InstitutionalSnapshot,
+  StoredReport,
+  TechnicalSnapshot,
+} from '@/lib/types';
 import type { SentimentDimensions } from './sentiment-dimensions';
 
 /**
@@ -16,6 +22,8 @@ export async function writeReportToDb(
     price_at_report?: number;
     community_data?: SentimentDimensions;
     technical_at_report?: TechnicalSnapshot | null;
+    insider_at_report?: InsiderSnapshot | null;
+    institutional_at_report?: InstitutionalSnapshot | null;
   },
 ): Promise<string> {
   const report = await prisma.report.create({
@@ -31,6 +39,12 @@ export async function writeReportToDb(
       community_data: opts?.community_data ? (opts.community_data as object) : undefined,
       technical_at_report: opts?.technical_at_report
         ? (opts.technical_at_report as unknown as object)
+        : undefined,
+      insider_at_report: opts?.insider_at_report
+        ? (opts.insider_at_report as unknown as object)
+        : undefined,
+      institutional_at_report: opts?.institutional_at_report
+        ? (opts.institutional_at_report as unknown as object)
         : undefined,
     },
   });

@@ -107,9 +107,13 @@ export default function Hero() {
 
         {/* Technical corner readouts */}
         <div className="hero-corner tl"><span className="vlbl">Coverage</span><span className="vval">NYSE · NASDAQ</span></div>
-        <div className="hero-corner tr"><span className="vlbl">Tickers · μ</span><span className="vval">8 412 indexed</span></div>
-        <div className="hero-corner bl"><span className="vlbl">Brier · OOS</span><span className="vval">σ = 0.196</span></div>
-        <div className="hero-corner br"><span className="vlbl">Hit rate · 90d</span><span className="vval">58.3% ± 2.1</span></div>
+        {/* These describe how Cipher works and are true by construction. They
+            replaced placeholder performance figures (hit rate, Brier, ticker
+            count) that were never computed from data — measured results live
+            on /insights, with their sample sizes. */}
+        <div className="hero-corner tr"><span className="vlbl">Sources</span><span className="vval">Filings · News · Social</span></div>
+        <div className="hero-corner bl"><span className="vlbl">Graded against</span><span className="vval">Sector ETF · S&amp;P 500</span></div>
+        <div className="hero-corner br"><span className="vlbl">Outcome horizons</span><span className="vval">3 to 90 days</span></div>
 
         {/* Eyebrow */}
         <div

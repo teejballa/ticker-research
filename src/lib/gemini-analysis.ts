@@ -20,6 +20,7 @@ import type { AnalysisResult, EngineCalibration, SourcePackage } from '@/lib/typ
 import { getEngineContextForTicker, type EngineContext } from '@/lib/engine-context';
 import { CitationsArraySchema, type Citation } from '@/lib/sentiment/citation-schema';
 import { derivePipelineProviders } from '@/lib/sentiment/pipeline-providers';
+import { reconcileSources, extractUrls } from '@/lib/sentiment/source-reconcile';
 import { runWithShadow } from '@/lib/shadow/shadow-runner';
 import { FEATURES, type FeatureMode } from '@/lib/features';
 // Phase 19-C-08 (D-40) — Chain-of-Verification two-pass.
@@ -1340,7 +1341,13 @@ async function generateAnalysis(
       // full pipeline, not just the publishers. Dedup on name in case the
       // LLM also surfaced one (e.g. "Yahoo Finance") on its own.
       sources_used: (() => {
-        const llmSources = output.sources_used ?? [];
+        // The model's { name, url } pairs are not trusted as emitted: a link is
+        // kept only if it was in the prompt, belongs to the row's publisher,
+        // and has not been listed already (see source-reconcile.ts).
+        const llmSources = reconcileSources(output.sources_used ?? [], {
+          knownUrls: extractUrls(userPrompt),
+          newsItems: pkg.news?.items ?? [],
+        });
         const providers = derivePipelineProviders(pkg);
         const llmNames = new Set(llmSources.map((s) => s.name.toLowerCase()));
         const additions = providers.filter((p) => !llmNames.has(p.name.toLowerCase()));
@@ -1348,21 +1355,31 @@ async function generateAnalysis(
       })(),
       future_projection: output.future_projection || undefined,
       community_sources_scraped: communityData?.pageCount && communityData.pageCount > 0 ? communityData.pageCount : undefined,
-      sentiment_intelligence: output.sentiment_intelligence_summary ? {
-        stocktwits_bull_pct: output.sentiment_intelligence_summary.stocktwits_bull_pct ?? null,
-        stocktwits_bear_pct: output.sentiment_intelligence_summary.stocktwits_bear_pct ?? null,
-        stocktwits_message_count: output.sentiment_intelligence_summary.stocktwits_message_count ?? null,
-        stocktwits_is_trending: output.sentiment_intelligence_summary.stocktwits_is_trending ?? null,
-        put_call_ratio: output.sentiment_intelligence_summary.put_call_ratio ?? null,
-        put_call_interpretation: output.sentiment_intelligence_summary.put_call_interpretation ?? null,
-        // Post-Phase-19 — overlay aggregated cross-source fields from the
-        // SourcePackage directly (server-side truth, not LLM-echoed) so the UI
-        // gets the smoothed multi-source sentiment without the LLM re-emitting it.
-        aggregated_bull_pct: pkg.sentiment_intelligence?.aggregated_bull_pct ?? null,
-        aggregated_bear_pct: pkg.sentiment_intelligence?.aggregated_bear_pct ?? null,
-        sentiment_source_count: pkg.sentiment_intelligence?.sentiment_source_count ?? null,
-        sentiment_components: pkg.sentiment_intelligence?.sentiment_components ?? null,
-      } : undefined,
+      // Every number here is copied from the SourcePackage (what the fetchers
+      // actually returned), never from the LLM's echo of it. The echo drifts:
+      // with put/call unavailable the prompt says "N/A" and Gemini answered
+      // `put_call_ratio: 0` + "neutral", which the report then displayed as a
+      // real reading. The LLM summary is only a fallback for packages that
+      // carry no sentiment_intelligence section at all.
+      sentiment_intelligence: (() => {
+        const fetched = pkg.sentiment_intelligence;
+        const echoed = output.sentiment_intelligence_summary;
+        if (!fetched && !echoed) return undefined;
+        const base = fetched ?? echoed!;
+        return {
+          stocktwits_bull_pct: base.stocktwits_bull_pct ?? null,
+          stocktwits_bear_pct: base.stocktwits_bear_pct ?? null,
+          stocktwits_message_count: base.stocktwits_message_count ?? null,
+          stocktwits_is_trending: base.stocktwits_is_trending ?? null,
+          put_call_ratio: base.put_call_ratio ?? null,
+          put_call_interpretation:
+            base.put_call_ratio != null ? (base.put_call_interpretation ?? null) : null,
+          aggregated_bull_pct: fetched?.aggregated_bull_pct ?? null,
+          aggregated_bear_pct: fetched?.aggregated_bear_pct ?? null,
+          sentiment_source_count: fetched?.sentiment_source_count ?? null,
+          sentiment_components: fetched?.sentiment_components ?? null,
+        };
+      })(),
       community_highlights: output.community_highlights?.length
         ? output.community_highlights
         : undefined,

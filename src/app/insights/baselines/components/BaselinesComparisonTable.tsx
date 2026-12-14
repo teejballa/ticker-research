@@ -92,9 +92,13 @@ interface CellProps {
   q_value: number | null;
   metric: BaselineComparisonRow['metric'];
   vsLLM?: 'wins' | 'loses' | 'overlap'; // only on LLM column vs itself = n/a
+  n?: number; // scored observations behind `value` (LLM column)
 }
 
-function ValueCell({ value, ci, q_value, metric, vsLLM }: CellProps) {
+/** Below this many scored forecasts a BCa interval is not computed. */
+const MIN_N_FOR_CI = 30;
+
+function ValueCell({ value, ci, q_value, metric, vsLLM, n }: CellProps) {
   const colorCls =
     vsLLM === 'wins'
       ? 'text-secondary'
@@ -120,6 +124,14 @@ function ValueCell({ value, ci, q_value, metric, vsLLM }: CellProps) {
       {q_value != null && (
         <div className="mt-0.5 text-[10px] font-mono text-outline tabular-nums">
           q={q_value.toFixed(3)}
+        </div>
+      )}
+      {n != null && !isNaN(value) && (
+        <div
+          className="mt-0.5 text-[10px] font-mono text-outline tabular-nums"
+          data-testid={`llm-n-${metric}`}
+        >
+          n={n}
         </div>
       )}
     </td>
@@ -169,6 +181,7 @@ export function BaselinesComparisonTable({
   // and we evaluate it via a helper that lives outside the component.
   const staleHours = computeStaleHours(last_updated);
   const isStale = staleHours != null && staleHours > 36;
+  const llmBrierN = rows.find((r) => r.metric === 'brier')?.llm.n;
 
   return (
     <div>
@@ -234,6 +247,7 @@ export function BaselinesComparisonTable({
                       ci={row.llm.ci}
                       q_value={row.llm.q_value}
                       metric={row.metric}
+                      n={row.llm.n}
                     />
                     {/* Logistic-24: colored relative to LLM */}
                     <ValueCell
@@ -258,6 +272,17 @@ export function BaselinesComparisonTable({
             </tbody>
           </table>
         </div>
+
+        {llmBrierN != null && llmBrierN < MIN_N_FOR_CI && (
+          <p
+            className="mt-4 max-w-prose text-xs leading-relaxed text-on-surface-variant"
+            data-testid="llm-small-sample-note"
+          >
+            {llmBrierN === 0
+              ? `No LLM forecast has been scored at this horizon yet, so the LLM column is empty.`
+              : `The LLM column rests on ${llmBrierN} scored forecast${llmBrierN === 1 ? '' : 's'} at this horizon. That is too few for a confidence interval (needs ${MIN_N_FOR_CI}) or for a claim that the LLM beats or trails either baseline.`}
+          </p>
+        )}
 
         {n_trials_attempted > 0 && (
           <p className="mt-4 text-[10px] font-mono uppercase tracking-[0.2em] text-outline">

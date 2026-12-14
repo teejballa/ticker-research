@@ -219,7 +219,7 @@ test.describe('SmartMoneyIntelligence — Phase 17-04 AC4 Asymmetric', () => {
     // Institutional Flow placeholder visible (NOT the full card — institutional null)
     const instPlaceholder = smiSection.locator('[data-testid="institutional-flow-placeholder"]');
     await expect(instPlaceholder).toBeVisible();
-    await expect(instPlaceholder).toContainText('No recent 13F filings');
+    await expect(instPlaceholder).toContainText('No 13F data in this report');
 
     // BOTH cards present — grid is 2-col, not collapsed (AC4 contract)
     // Verify InsiderActivityCard and InstitutionalFlowPlaceholder both exist in DOM
@@ -279,8 +279,8 @@ test.describe('SmartMoneyIntelligence — Phase 17-04 AC4 Asymmetric', () => {
 
     // No placeholder text present
     await expect(smiSection).not.toContainText('No recent smart money activity to report.');
-    await expect(smiSection).not.toContainText('No recent 13F filings');
-    await expect(smiSection).not.toContainText('No recent Form 4 filings');
+    await expect(smiSection).not.toContainText('No 13F data in this report');
+    await expect(smiSection).not.toContainText('No Form 4 data in this report');
 
     await page.screenshot({ path: `${SCREENSHOT_DIR}/smart-money-both-populated.png`, fullPage: false });
   });

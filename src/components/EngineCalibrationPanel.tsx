@@ -24,6 +24,12 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import type { EngineCalibration, HorizonCalibration, InstitutionalBucket, InsiderBucket } from '@/lib/types';
+import {
+  MIN_LOGISTIC_TRAIN_SAMPLE,
+  beatsRandomVerdict,
+  isLogisticReportable,
+  type BeatsRandomVerdict,
+} from '@/lib/engine-guards';
 import { WatchBadge } from './WatchBadge';
 import { SourceMixExpanded } from './SourceMixExpanded';
 import { MagnitudeCalibrationTile } from './MagnitudeCalibrationTile';
@@ -80,8 +86,36 @@ interface EngineCalibrationPanelProps {
 // Helper: prefer ESS as the user-facing currency (D-10), fall back to raw N
 // for old persisted reports that lack the field (graceful back-compat).
 function essOrN(ess: number | undefined, n: number): string {
-  const count = ess != null ? Math.round(ess) : n;
+  // An effective sample size of 0 means "not computed" (the logistic model
+  // carries none), not "zero examples" — fall back to the raw count.
+  const count = ess != null && ess > 0 ? Math.max(1, Math.round(ess)) : n;
   return `${count} example${count === 1 ? '' : 's'}`;
+}
+
+const BEATS_RANDOM_LABEL: Record<BeatsRandomVerdict, string> = {
+  yes: '✓ YES',
+  no: '✗ NO',
+  tie: '≈ TIE',
+  unknown: '—',
+};
+
+/** Value + caption for the "Beats Random?" card. */
+function beatsRandomCard(brierInSample: number | null, brierNull: number | null) {
+  const verdict = beatsRandomVerdict(brierInSample, brierNull);
+  const scores = brierNull != null
+    ? `scores: ${formatBrier(brierInSample)} vs ${formatBrier(brierNull)} random`
+    : 'n/a';
+  return {
+    value: BEATS_RANDOM_LABEL[verdict],
+    subValue: verdict === 'tie' ? `${scores} · no edge yet` : scores,
+  };
+}
+
+/** Caption shown in place of a logistic score that is not fit to report. */
+function logisticWithheldNote(trainSample: number): string {
+  return trainSample < MIN_LOGISTIC_TRAIN_SAMPLE
+    ? `not enough data yet · ${trainSample} of ${MIN_LOGISTIC_TRAIN_SAMPLE} examples`
+    : 'not enough data yet · model has not settled';
 }
 
 const STATUS_BADGE: Record<WatchStatus, string> = {
@@ -759,6 +793,16 @@ function QuadClassPanel({
     conformal_high,
   } = calibration;
 
+  // New reports have unfit logistic reads nulled at the source; reports saved
+  // earlier still carry them (e.g. "100%" from a 14-example fit), so the panel
+  // applies the same guard before printing a number.
+  const logisticReportable = isLogisticReportable({
+    score: logistic_score, ciLow: logistic_ci_low, ciHigh: logistic_ci_high, trainSample: logistic_sample_size,
+  });
+  const combinedReportable = isLogisticReportable({
+    score: combined_logistic_score, trainSample: logistic_sample_size,
+  });
+
   const capLabel = CAP_LABEL[cap_class];
 
   const diffusionPatternLabel = flow_pattern ? FLOW_LABEL[flow_pattern] : 'NO PATTERN';
@@ -812,22 +856,17 @@ function QuadClassPanel({
           }}
           card2={{
             label: 'All-Signal Score',
-            value: formatPct(logistic_score),
-            subValue: logistic_score != null
+            value: logisticReportable ? formatPct(logistic_score) : '—',
+            subValue: logisticReportable
               ? `range: [${formatPct(logistic_ci_low)}–${formatPct(logistic_ci_high)}] · ${essOrN(logistic_ess, logistic_sample_size)}`
-              : essOrN(logistic_ess, logistic_sample_size),
+              : logisticWithheldNote(logistic_sample_size),
             plainLine: "A second check that combines all the news/social features at once. If this agrees with the Track Record above, that's a good sign.",
             tooltip: 'A second model that runs all the news/social features together at once rather than averaging them. Gives a cross-check on the Track Record estimate.',
           }}
           card3={{
             label: 'Beats Random?',
-            value: brier_in_sample != null && brier_null != null
-              ? (brier_in_sample < brier_null ? '✓ YES' : '✗ NO')
-              : '—',
-            subValue: brier_null != null
-              ? `scores: ${formatBrier(brier_in_sample)} vs ${formatBrier(brier_null)} random`
-              : 'n/a',
-            plainLine: "Does the engine do better than pure random? ✓ YES means the pattern carries real signal. ✗ NO means it doesn't outperform chance.",
+            ...beatsRandomCard(brier_in_sample, brier_null),
+            plainLine: "Does the engine do better than pure random? ✓ YES means the pattern carries real signal. ✗ NO means it doesn't outperform chance. ≈ TIE means the two scores are too close to call.",
             tooltip: 'Checks whether the engine\'s predictions are better than randomly shuffled outcomes. If YES, the pattern has genuine predictive signal beyond luck.',
           }}
           // Phase 19-A-03 (D-19) — Conformal CI row sits below the diffusion
@@ -856,8 +895,10 @@ function QuadClassPanel({
           }}
           card2={{
             label: 'All-In Score',
-            value: combined_logistic_score != null ? formatPct(combined_logistic_score) : '—',
-            subValue: `30-day window · ${essOrN(logistic_ess, logistic_sample_size)}`,
+            value: combinedReportable ? formatPct(combined_logistic_score) : '—',
+            subValue: combinedReportable
+              ? `30-day window · ${essOrN(logistic_ess, logistic_sample_size)}`
+              : logisticWithheldNote(logistic_sample_size),
             plainLine: "News/social and chart signals blended into one 30-day estimate — the engine's most complete single read.",
             tooltip: 'A model that combines all news/social and chart features together, trained on 30-day outcomes. The most complete blended estimate.',
           }}
@@ -1080,6 +1121,9 @@ function DiffusionOnlyPanel({ calibration }: { calibration: EngineCalibrationWit
     // Phase 19-A-03 (D-19) — Conformal CI fields (additive alongside Bayesian)
     conformal_low, conformal_high,
   } = calibration;
+  const logisticReportable = isLogisticReportable({
+    score: logistic_score, ciLow: logistic_ci_low, ciHigh: logistic_ci_high, trainSample: logistic_sample_size,
+  });
   const patternLabel = flow_pattern ? FLOW_LABEL[flow_pattern] : 'NO PATTERN';
   const capLabel = CAP_LABEL[cap_class];
 
@@ -1124,18 +1168,15 @@ function DiffusionOnlyPanel({ calibration }: { calibration: EngineCalibrationWit
         />
         <MetricCard
           label="All-Signal Score"
-          value={formatPct(logistic_score)}
-          subValue={logistic_score != null ? `range: [${formatPct(logistic_ci_low)} – ${formatPct(logistic_ci_high)}] · ${essOrN(logistic_ess, logistic_sample_size)}` : essOrN(logistic_ess, logistic_sample_size)}
+          value={logisticReportable ? formatPct(logistic_score) : '—'}
+          subValue={logisticReportable ? `range: [${formatPct(logistic_ci_low)} – ${formatPct(logistic_ci_high)}] · ${essOrN(logistic_ess, logistic_sample_size)}` : logisticWithheldNote(logistic_sample_size)}
           plainLine="A second check that combines all news/social features at once. If this agrees with the Track Record above, that's a good sign."
           tooltip="A second model that runs all the news/social features together at once rather than averaging them. A cross-check on the Track Record estimate."
         />
         <MetricCard
           label="Beats Random?"
-          value={brier_in_sample != null && brier_null != null
-            ? (brier_in_sample < brier_null ? '✓ YES' : '✗ NO')
-            : '—'}
-          subValue={brier_null != null ? `scores: ${formatBrier(brier_in_sample)} vs ${formatBrier(brier_null)} random` : 'n/a'}
-          plainLine="Does the engine do better than pure random? ✓ YES means the pattern carries real signal. ✗ NO means it doesn't outperform chance."
+          {...beatsRandomCard(brier_in_sample, brier_null)}
+          plainLine="Does the engine do better than pure random? ✓ YES means the pattern carries real signal. ✗ NO means it doesn't outperform chance. ≈ TIE means the two scores are too close to call."
           tooltip="Checks whether the engine's predictions are better than randomly shuffled outcomes. If YES, the pattern has genuine predictive signal beyond luck."
         />
       </div>

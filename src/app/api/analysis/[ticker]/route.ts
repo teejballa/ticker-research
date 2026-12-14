@@ -155,13 +155,37 @@ export async function POST(
       // Phase 16-04: capture the live technical snapshot at report time so the
       // panel can render dual-class agreement and price-followup outcomes can
       // attribute to the correct (technical) signal class. Non-fatal.
-      let technicalAtReport: import('@/lib/types').TechnicalSnapshot | null = null;
-      try {
-        const { computeTechnicalSnapshot } = await import('@/lib/data/technical');
-        technicalAtReport = await computeTechnicalSnapshot(ticker.toUpperCase());
-      } catch (techErr) {
-        console.error('[history] computeTechnicalSnapshot failed (non-fatal):', techErr);
-      }
+      // Phase 17-04: the insider (Form 4) + institutional (13F) snapshots are
+      // resolved alongside it. All three run concurrently and are non-fatal.
+      const [technicalAtReport, smartMoney] = await Promise.all([
+        (async (): Promise<import('@/lib/types').TechnicalSnapshot | null> => {
+          try {
+            const { computeTechnicalSnapshot } = await import('@/lib/data/technical');
+            return await computeTechnicalSnapshot(ticker.toUpperCase());
+          } catch (techErr) {
+            console.error('[history] computeTechnicalSnapshot failed (non-fatal):', techErr);
+            return null;
+          }
+        })(),
+        (async (): Promise<import('@/lib/data/smart-money-at-report').SmartMoneyAtReport> => {
+          try {
+            const { resolveSmartMoneyAtReport } = await import('@/lib/data/smart-money-at-report');
+            return await resolveSmartMoneyAtReport(ticker);
+          } catch (smErr) {
+            console.error('[history] resolveSmartMoneyAtReport failed (non-fatal):', smErr);
+            return { insider: null, institutional: null };
+          }
+        })(),
+      ]);
+
+      // Attach the snapshots to the result itself. ResearchReport reads them
+      // off the AnalysisResult — both for the live SSE payload below and for
+      // history, which re-renders the stored `analysis` JSON. Writing them only
+      // to their own Report columns (as before) meant the report never showed
+      // them: the insider/institutional section always claimed "no filings".
+      result.technical_at_report = technicalAtReport;
+      result.insider_at_report = smartMoney.insider;
+      result.institutional_at_report = smartMoney.institutional;
 
       // Persist report (non-fatal) — DEPLOYMENT_MODE=web distinction is for history only, not analysis
       if (process.env.DEPLOYMENT_MODE === 'web') {
@@ -175,6 +199,8 @@ export async function POST(
               price_at_report: priceAtReport,
               community_data: communityData,
               technical_at_report: technicalAtReport,
+              insider_at_report: smartMoney.insider,
+              institutional_at_report: smartMoney.institutional,
             });
           }
         } catch (writeErr) {

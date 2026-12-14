@@ -124,6 +124,7 @@ function pooledBeta(cell: PooledBetaCell): { alpha: number; beta: number } {
 import { lightweightCommunityScan } from './data/lightweight-community-scan';
 import { computeTechnicalSnapshot } from './data/technical';
 import { fetchInsiderData } from './data/insider';
+import { isLogisticReportable } from './engine-guards';
 import { fetchInstitutionalData } from './data/institutional';
 // Phase 21 (21-4-07) — sector-relative headline + SPY-alpha "vs market" diagnostic.
 import { getSectorETF } from './data/sector-mapping';
@@ -963,6 +964,27 @@ export async function getEngineContextForTicker(
     }
   }
 
+  // Withhold a logistic read that is not fit to report (too few training
+  // outcomes, or a saturated / collapsed fit) instead of passing it to the
+  // prompt and the panel as "100%". feature_contributions are kept: they
+  // describe the weights, not a probability claim.
+  const logisticTrainSample = lastEpoch?.sample_size ?? 0;
+  if (
+    !isLogisticReportable({
+      score: logistic_score,
+      ciLow: logistic_ci_low,
+      ciHigh: logistic_ci_high,
+      trainSample: logisticTrainSample,
+    })
+  ) {
+    logistic_score = null;
+    logistic_ci_low = null;
+    logistic_ci_high = null;
+  }
+  if (!isLogisticReportable({ score: combined_logistic_score, trainSample: logisticTrainSample })) {
+    combined_logistic_score = null;
+  }
+
   // ── 9. Institutional + insider cell lookup at horizon=30 (primary horizon for both classes) ─
   const [institutionalResult, insiderResult] = await Promise.all([
     resolveBucketCellAt30('institutional', institutionalBucket, cap_class),
@@ -1444,7 +1466,8 @@ export interface RollingLLMICResult {
 
 export interface BaselineComparisonRow {
   metric: 'brier' | 'ic' | 'log_loss';
-  llm: { value: number; ci: [number, number]; q_value: number | null };
+  // `n` = number of resolved LLM evaluations that actually carry this metric.
+  llm: { value: number; ci: [number, number]; q_value: number | null; n?: number };
   logistic24: { value: number; ci: [number, number]; q_value: number | null };
   logisticCanonical: { value: number; ci: [number, number]; q_value: number | null };
   null: { value: number };
@@ -1609,24 +1632,36 @@ export async function getBaselineComparison(
     select: { ll_signed_score: true, forward_return: true, brier_buy_prob: true },
   });
 
+  // Only rows that actually carry the metric are scored. A resolved row with a
+  // null brier_buy_prob (or forward_return) has no score — it is NOT a perfect
+  // one. Coalescing those nulls to 0 averaged in phantom zero-error forecasts
+  // and reported a Brier far better than the LLM ever earned.
+  const brierScores = llmRows
+    .map((r) => r.brier_buy_prob)
+    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+  const icPairs = llmRows.filter(
+    (r): r is typeof r & { forward_return: number } =>
+      typeof r.forward_return === 'number' && Number.isFinite(r.forward_return),
+  );
+
   const llmIC =
-    llmRows.length >= 10
+    icPairs.length >= 10
       ? informationCoefficient(
-          llmRows.map((r) => r.ll_signed_score),
-          llmRows.map((r) => r.forward_return ?? 0),
+          icPairs.map((r) => r.ll_signed_score),
+          icPairs.map((r) => r.forward_return),
           'spearman',
         )
       : NaN;
 
   const llmBrier =
-    llmRows.length > 0
-      ? llmRows.reduce((acc, r) => acc + (r.brier_buy_prob ?? 0), 0) / llmRows.length
+    brierScores.length > 0
+      ? brierScores.reduce((acc, v) => acc + v, 0) / brierScores.length
       : NaN;
 
   const llmBrierCI =
-    llmRows.length >= 30
+    brierScores.length >= 30
       ? bootstrapBCa(
-          llmRows.map((r) => r.brier_buy_prob ?? 0),
+          brierScores,
           (s) => s.reduce((a, b) => a + b, 0) / s.length,
           { nResamples: 5000 },
         )
@@ -1639,6 +1674,7 @@ export async function getBaselineComparison(
         value: llmBrier,
         ci: [llmBrierCI.low, llmBrierCI.high],
         q_value: null,
+        n: brierScores.length,
       },
       logistic24: {
         value: typeof e36['brier'] === 'number' ? e36['brier'] : NaN,
@@ -1654,7 +1690,7 @@ export async function getBaselineComparison(
     },
     {
       metric: 'ic',
-      llm: { value: llmIC, ci: [NaN, NaN], q_value: null },
+      llm: { value: llmIC, ci: [NaN, NaN], q_value: null, n: icPairs.length },
       logistic24: {
         value: typeof e36['ic'] === 'number' ? e36['ic'] : NaN,
         ci: [NaN, NaN],

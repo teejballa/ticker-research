@@ -140,7 +140,12 @@ export function buildNarrative(families: ThesisFamily[]): string {
   const list = clauses.length === 1
     ? clauses[0]
     : `${clauses.slice(0, -1).join(', ')}, and ${clauses[clauses.length - 1]}`;
-  return `Across ${totalN} resolved outcomes, ${list}. ${top.label} ${pctVerb(top.mean)} most reliably — Cipher revises this view only when a family's posterior moves 5+ points on ten new outcomes.`;
+  // "Graded signal readings", not "resolved outcomes": n sums LearnedPattern
+  // sample sizes, and one price outcome is graded once per signal family and
+  // horizon (and the cells include the historical backfill). The dashboard's
+  // "Resolved outcomes" tile counts distinct live calls, so calling both
+  // "resolved outcomes" put two very different numbers under one name.
+  return `Across ${totalN.toLocaleString('en-US')} graded signal readings, ${list}. ${top.label} ${pctVerb(top.mean)} most reliably — Cipher revises this view only when a family's posterior moves 5+ points on ten new outcomes.`;
 }
 
 function findFamily(snap: EngineThesisSnapshot, sc: SignalClass): ThesisFamily | undefined {
@@ -198,8 +203,11 @@ export async function ensureLatestThesis(
     return { ...current, recorded_at: row.recorded_at.toISOString() };
   }
   // Keep the prior story intact — that's the "build on itself" property.
+  // The sentence is re-rendered from the persisted families (same numbers) so
+  // wording fixes reach the dashboard without re-stamping the thesis.
   return {
     ...priorSnap!,
+    narrative: buildNarrative(priorSnap!.families),
     recorded_at: last!.recorded_at.toISOString(),
   };
 }

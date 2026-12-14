@@ -180,7 +180,7 @@ function DegradationRateTile({ rate }: { rate: number }) {
         {pct.toFixed(1)}%
       </div>
       <div className="text-xs text-on-surface-variant dark:text-on-surface-variant mt-1">
-        L&apos;m-fallback share of (finbert-hf + lm-fallback) successful NLP calls. Alert at &gt; 5%.
+        lm-fallback share of (finbert-hf + lm-fallback) successful NLP calls. Alert at &gt; 5%.
       </div>
     </div>
   );

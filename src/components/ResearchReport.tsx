@@ -12,6 +12,7 @@ import {
 } from '@/lib/prompts/client-disclaimers';
 import type { AnalysisResult, MarketSnapshot, InstitutionalSnapshot, InsiderSnapshot, InstitutionalBucket, InsiderBucket } from '@/lib/types';
 import { FEATURES } from '@/lib/features';
+import { reconcileSources } from '@/lib/sentiment/source-reconcile';
 import NavBar from '@/components/NavBar';
 import FooterTicker from '@/components/FooterTicker';
 import EngineCalibrationPanel from '@/components/EngineCalibrationPanel';
@@ -309,7 +310,10 @@ function SmartMoneyIntelligence({
       </div>
 
       {bothNull ? (
-        /* Both-null state: explain what was checked and why nothing surfaced */
+        /* Both-null state: say what was checked. A null snapshot cannot tell
+           "nobody filed" from "the feed was down" (and reports saved before
+           snapshots were attached are null for neither reason), so the copy
+           states only that no data was captured — never that no one traded. */
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div
             className="bg-surface-container-high p-4 rounded-lg border border-error/10"
@@ -319,10 +323,10 @@ function SmartMoneyIntelligence({
               <span className="material-symbols-outlined text-secondary text-sm">account_balance</span>
               <span className="text-[10px] font-bold tracking-widest uppercase text-secondary">INSTITUTIONAL FLOW</span>
             </div>
-            <p className="text-xs font-bold text-on-surface mb-1">No recent 13F filings</p>
+            <p className="text-xs font-bold text-on-surface mb-1">No 13F data in this report</p>
             <p className="text-xs text-on-surface-variant leading-relaxed mb-3">
-              No institutional ownership change found for this ticker in the most recent 13F window.
-              13Fs are filed quarterly and lag ~45 days, so this can mean either no change or no fund holds the position.
+              No institutional ownership data was captured when this report ran. That can mean no fund reported
+              a position this quarter, or that the filings feed was unavailable at the time. 13Fs are filed quarterly and lag ~45 days.
             </p>
             <p className="text-[10px] text-on-surface-variant/70 leading-relaxed">
               Sources checked: Finnhub institutional ownership (primary) · SEC EDGAR 13F filings (fallback).
@@ -336,10 +340,10 @@ function SmartMoneyIntelligence({
               <span className="material-symbols-outlined text-tertiary text-sm">person_search</span>
               <span className="text-[10px] font-bold tracking-widest uppercase text-tertiary">INSIDER ACTIVITY</span>
             </div>
-            <p className="text-xs font-bold text-on-surface mb-1">No recent Form 4 filings</p>
+            <p className="text-xs font-bold text-on-surface mb-1">No Form 4 data in this report</p>
             <p className="text-xs text-on-surface-variant leading-relaxed mb-3">
-              No officer or director transactions filed in the past 30 days. Form 4s must be filed within 2 business days,
-              so a clean window usually means no insiders bought or sold.
+              No insider transactions were captured when this report ran. That can mean no officer or director
+              traded in the past 30 days, or that the filings feed was unavailable at the time.
             </p>
             <p className="text-[10px] text-on-surface-variant/70 leading-relaxed">
               Sources checked: Finnhub insider transactions (primary) · SEC EDGAR Form 4 filings (fallback).
@@ -361,9 +365,9 @@ function SmartMoneyIntelligence({
                 <span className="material-symbols-outlined text-secondary text-sm">account_balance</span>
                 <span className="text-[10px] font-bold tracking-widest uppercase text-secondary">INSTITUTIONAL FLOW</span>
               </div>
-              <p className="text-xs font-bold text-on-surface mb-1">No recent 13F filings</p>
+              <p className="text-xs font-bold text-on-surface mb-1">No 13F data in this report</p>
               <p className="text-xs text-on-surface-variant leading-relaxed mb-3">
-                No institutional ownership data found for this ticker in the current quarterly cycle. Engine skips institutional priors for this report.
+                No institutional ownership data was captured when this report ran — either no fund reported a position this quarter, or the filings feed was unavailable. Engine skips institutional priors for this report.
               </p>
               <p className="text-[10px] text-on-surface-variant/70 leading-relaxed">
                 Sources checked: Finnhub institutional ownership · SEC EDGAR 13F.
@@ -383,9 +387,9 @@ function SmartMoneyIntelligence({
                 <span className="material-symbols-outlined text-tertiary text-sm">person_search</span>
                 <span className="text-[10px] font-bold tracking-widest uppercase text-tertiary">INSIDER ACTIVITY</span>
               </div>
-              <p className="text-xs font-bold text-on-surface mb-1">No recent Form 4 filings</p>
+              <p className="text-xs font-bold text-on-surface mb-1">No Form 4 data in this report</p>
               <p className="text-xs text-on-surface-variant leading-relaxed mb-3">
-                No officer or director transactions filed in the past 30 days. Engine skips insider priors for this report.
+                No insider transactions were captured when this report ran — either no officer or director traded in the past 30 days, or the filings feed was unavailable. Engine skips insider priors for this report.
               </p>
               <p className="text-[10px] text-on-surface-variant/70 leading-relaxed">
                 Sources checked: Finnhub insider transactions · SEC EDGAR Form 4.
@@ -411,7 +415,7 @@ export default function ResearchReport({ analysisResult, ticker }: ResearchRepor
     assessment,
     confidence_level,
     confidence_explanation,
-    sources_used,
+    sources_used: sourcesAsStored,
     source_warnings,
     market_snapshot,
     // New Wall Street fields
@@ -433,6 +437,12 @@ export default function ResearchReport({ analysisResult, ticker }: ResearchRepor
     institutional_at_report, // Phase 17-04 — institutional filing snapshot
     insider_at_report,       // Phase 17-04 — insider activity snapshot
   } = analysisResult;
+
+  // New reports are reconciled server-side with the full URL allow-list. This
+  // second pass covers reports saved before that guard existed: a link stays
+  // only if it belongs to the row's publisher and is not already listed.
+  const sources_used = reconcileSources(sourcesAsStored ?? []);
+  const warningCount = source_warnings?.length ?? 0;
 
   function handleExportPdf() {
     const date          = new Date(analyzed_at).toISOString().slice(0, 10);
@@ -763,8 +773,14 @@ export default function ResearchReport({ analysisResult, ticker }: ResearchRepor
                   const agg = sentiment_intelligence.aggregated_bull_pct;
                   const aggBear = sentiment_intelligence.aggregated_bear_pct;
                   const showAggregated = agg != null && (sentiment_intelligence.sentiment_source_count ?? 0) > 0;
-                  const bullDisplay = showAggregated ? agg.toFixed(0) : (sentiment_intelligence.stocktwits_bull_pct ?? null);
-                  const bearDisplay = showAggregated ? aggBear!.toFixed(0) : (sentiment_intelligence.stocktwits_bear_pct ?? null);
+                  // Round bull once and derive bear from it. Rounding the two
+                  // halves separately turned 39.5 / 60.5 into "40% / 61%".
+                  const aggBullRounded = showAggregated ? Math.round(agg) : null;
+                  const bullDisplay = aggBullRounded != null ? aggBullRounded : (sentiment_intelligence.stocktwits_bull_pct ?? null);
+                  const bearDisplay = aggBullRounded != null
+                    ? (aggBear != null ? 100 - aggBullRounded : null)
+                    : (sentiment_intelligence.stocktwits_bear_pct ?? null);
+                  const sourceCount = sentiment_intelligence.sentiment_source_count ?? 0;
                   return (
                     <div className="flex gap-2">
                       {/* Bull % chip */}
@@ -774,7 +790,9 @@ export default function ResearchReport({ analysisResult, ticker }: ResearchRepor
                           {bullDisplay != null ? `${bullDisplay}%` : '—'}
                         </span>
                         {showAggregated && (
-                          <span className="text-[9px] tracking-widest uppercase text-on-surface-variant">avg. across {sentiment_intelligence.sentiment_source_count} sources</span>
+                          <span className="text-[9px] tracking-widest uppercase text-on-surface-variant">
+                            {sourceCount === 1 ? 'from 1 source' : `avg. across ${sourceCount} sources`}
+                          </span>
                         )}
                       </div>
                       {/* Bear % chip */}
@@ -1220,7 +1238,7 @@ export default function ResearchReport({ analysisResult, ticker }: ResearchRepor
               <div className="bg-surface-container-low border-l-2 border-error p-4 rounded-r">
                 <p className="text-[10px] text-on-surface-variant tracking-wider">
                   <span className="material-symbols-outlined text-error text-sm align-middle mr-1">warning</span>
-                  {source_warnings.length} source(s) failed to load during analysis
+                  {warningCount} {warningCount === 1 ? 'source' : 'sources'} failed to load during analysis
                 </p>
               </div>
             )}
@@ -1363,21 +1381,35 @@ export default function ResearchReport({ analysisResult, ticker }: ResearchRepor
               return (
                 <div className="mt-6 grid grid-cols-3 gap-3">
                   {[
-                    { label: 'Mainstream', communities: mainstream, color: 'text-red-400', desc: 'r/WallStreetBets, Yahoo Finance' },
-                    { label: 'Middle', communities: middle, color: 'text-amber-400', desc: 'r/investing, SeekingAlpha' },
-                    { label: 'Niche', communities: niche, color: 'text-emerald-400', desc: 'Sector-specific communities' },
-                  ].map(tier => (
-                    <div key={tier.label} className="bg-zinc-900/50 rounded-lg p-4 border border-zinc-800">
-                      <div className={`text-xs font-semibold uppercase tracking-widest mb-1 ${tier.color}`}>{tier.label}</div>
-                      <div className="text-2xl font-bold text-white mb-1">{tier.communities.length}</div>
-                      <div className="text-xs text-zinc-500">{tier.desc}</div>
+                    { label: 'Mainstream', communities: mainstream, dot: 'bg-error', desc: 'r/WallStreetBets, Yahoo Finance' },
+                    { label: 'Middle', communities: middle, dot: 'bg-tertiary', desc: 'r/investing, SeekingAlpha' },
+                    { label: 'Niche', communities: niche, dot: 'bg-secondary', desc: 'Sector-specific communities' },
+                  ].map(tier => {
+                    const names = tier.communities.map((c: { community_name: string }) => c.community_name).join(', ');
+                    return (
+                    // Theme tokens, not fixed zinc/white: the fixed dark palette
+                    // rendered as a dark slab with unreadable text in light mode.
+                    // The tier colour sits on a dot, not the label text — amber
+                    // text on the light surface measured 2.5:1.
+                    <div
+                      key={tier.label}
+                      data-testid={`community-tier-${tier.label.toLowerCase()}`}
+                      className="bg-surface-container-high rounded-lg p-4 border border-surface-container-highest"
+                    >
+                      <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-widest mb-1 text-on-surface">
+                        <span className={`inline-block w-1.5 h-1.5 rounded-full ${tier.dot}`} aria-hidden="true" />
+                        {tier.label}
+                      </div>
+                      <div className="text-2xl font-bold font-mono tabular-nums text-on-surface mb-1">{tier.communities.length}</div>
+                      <div className="text-xs text-on-surface-variant">{tier.desc}</div>
                       {tier.communities.length > 0 && (
-                        <div className="text-xs text-zinc-400 mt-1 truncate">
-                          {tier.communities.map((c: { community_name: string }) => c.community_name).join(', ')}
+                        <div className="text-xs text-on-surface mt-1 truncate" title={names}>
+                          {names}
                         </div>
                       )}
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               );
             })()}
