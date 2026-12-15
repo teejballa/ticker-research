@@ -820,6 +820,9 @@ function QuadClassPanel({
   const instStatus: WatchStatus = (institutional_status as ClassWatchStatus) ?? 'NO_DATA';
   const insdStatus: WatchStatus = (insider_status as ClassWatchStatus) ?? 'NO_DATA';
 
+  // NO_DATA = the engine has no learned history for this pattern type. It says
+  // nothing about whether filings exist (the report's Institutional & Insider
+  // card may show current filings), so the caption reads "No track record yet".
   const instIsNoData = instStatus === 'NO_DATA';
   const insdIsNoData = insdStatus === 'NO_DATA';
 
@@ -926,7 +929,7 @@ function QuadClassPanel({
             value: formatPct(institutional_posterior_mean ?? null),
             subValue: institutional_posterior_mean != null
               ? `range: ${formatCi(institutional_ci ?? null)} · ${essOrN(institutional_ess, institutional_sample_size ?? 0)}`
-              : instIsNoData ? 'No recent filings' : essOrN(institutional_ess, institutional_sample_size ?? 0),
+              : instIsNoData ? 'No track record yet' : essOrN(institutional_ess, institutional_sample_size ?? 0),
             plainLine: "How often this type of big-fund activity led to the stock beating its sector over 30 days. Higher = more confident.",
             tooltip: 'Historical win rate: the percentage of past cases where this type of institutional fund move × company size led to the stock beating its sector ETF over 30 days.',
           }}
@@ -965,7 +968,7 @@ function QuadClassPanel({
             value: formatPct(insider_posterior_mean ?? null),
             subValue: insider_posterior_mean != null
               ? `range: ${formatCi(insider_ci ?? null)} · ${essOrN(insider_ess, insider_sample_size ?? 0)}`
-              : insdIsNoData ? 'No recent filings' : essOrN(insider_ess, insider_sample_size ?? 0),
+              : insdIsNoData ? 'No track record yet' : essOrN(insider_ess, insider_sample_size ?? 0),
             plainLine: "How often this type of exec buying or selling led to the stock beating its sector over 30 days.",
             tooltip: 'Historical win rate: the percentage of past cases where this type of exec/insider trade × company size led to the stock beating its sector ETF over 30 days.',
           }}
