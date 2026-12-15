@@ -8,7 +8,7 @@ import { formatTimestamp, formatMarketCap, formatPercent, formatPrice } from '..
 describe('formatTimestamp', () => {
   it('formats ISO timestamp to readable date string', () => {
     const result = formatTimestamp('2026-03-13T14:32:00Z');
-    expect(result).toBe('March 13, 2026 at 2:32 PM');
+    expect(result).toBe('March 13, 2026 at 2:32 PM UTC');
   });
 
   it('formats midnight correctly', () => {

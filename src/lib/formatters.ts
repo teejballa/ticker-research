@@ -16,6 +16,9 @@ export function formatTimestamp(isoString: string): string {
     minute: '2-digit',
     hour12: true,
     timeZone: 'UTC',
+    // The zone is printed because the time is UTC, not the reader's: without
+    // the label an afternoon report in California read as "tomorrow, 12:00 AM".
+    timeZoneName: 'short',
   }).format(date);
 }
 

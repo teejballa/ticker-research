@@ -13,6 +13,8 @@ import type { TechPattern, TechnicalSnapshot } from '@/lib/types';
 
 interface TechnicalSignalsCardProps {
   tech: TechnicalSnapshot | null;
+  /** Spot price from the report's market snapshot, for the MA stack. */
+  price?: number | null;
 }
 
 // UI-SPEC Copywriting Contract lines 350-359 — locked label + explainer per pattern.
@@ -208,7 +210,7 @@ function VolumeRatio({ ratio }: { ratio: number | null }) {
 
 // ── Card body ─────────────────────────────────────────────────────────
 
-export function TechnicalSignalsCard({ tech }: TechnicalSignalsCardProps) {
+export function TechnicalSignalsCard({ tech, price }: TechnicalSignalsCardProps) {
   if (!tech) return null;
 
   const insufficient = tech.bar_count < 200;
@@ -241,12 +243,10 @@ export function TechnicalSignalsCard({ tech }: TechnicalSignalsCardProps) {
               signal={tech.macd_signal}
             />
             <MaStack
-              // The TechnicalSnapshot doesn't carry the spot price separately;
-              // use sma_50 as a proxy when SMA50 ≈ price isn't possible. The
-              // upstream pipeline passes the live price via tech.sma_50 ≈ close
-              // is NOT guaranteed — we use null when the snapshot does not
-              // expose a separate close, falling back to MIXED regime.
-              price={null}
+              // The TechnicalSnapshot carries no spot price, so the report
+              // passes the one from its market snapshot. Without it the row
+              // read "PRICE —" and the regime could only ever be MIXED.
+              price={price ?? null}
               sma50={tech.sma_50}
               sma200={tech.sma_200}
             />

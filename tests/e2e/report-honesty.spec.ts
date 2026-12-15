@@ -99,6 +99,14 @@ const analysis = {
     agreement: 'unknown', primary_sector_etf: 'XLK', primary_sector_etf_is_current: false,
     spy_alpha_hit_rate: 0.51,
   },
+  // Shape copied from the production report of 2026-12-14.
+  technical_at_report: {
+    rsi_14: 36.27, macd_line: -1.462, macd_signal: 0.7853, macd_histogram: -2.2473,
+    sma_50: 345.95, sma_200: 309.3, atr_14: 7.479, avg_volume_20d: 42380012.8,
+    volume_ratio: 1.0957, trend_regime: 'sideways', momentum_regime: 'neutral',
+    cross_state: 'none', bar_count: 251, computed_at: '2026-12-10T18:17:41.668Z',
+    data_source: 'yahoo', tech_pattern: 'consolidation',
+  },
   // Shapes copied from a real SentimentSnapshot row (AAPL, 2026-12-12).
   insider_at_report: {
     insider_bucket: 'cluster_selling', distinct_buyers: 0, distinct_sellers: 3,
@@ -303,6 +311,23 @@ test.describe('Report honesty — pre-demo regression', () => {
 
     await section.scrollIntoViewIfNeeded();
     await section.screenshot({ path: `${SCREENSHOT_DIR}/honesty-smart-money.png` });
+  });
+});
+
+test.describe('Report header and technical card', () => {
+  test('timestamp names its time zone and the MA stack shows the spot price', async ({ page }) => {
+    await loadReport(page);
+
+    // analyzed_at is 18:17 UTC; the label must say so rather than imply local time.
+    await expect(page.getByText('December 10, 2026 at 6:17 PM UTC')).toBeVisible();
+
+    const card = page.locator('[data-testid="technical-signals-card"]');
+    await expect(card).toBeVisible();
+    await expect(card).toContainText('248.96');
+    await expect(card).not.toContainText(/PRICE\s*—/);
+
+    await card.scrollIntoViewIfNeeded();
+    await card.screenshot({ path: `${SCREENSHOT_DIR}/honesty-technical-card.png` });
   });
 });
 

@@ -661,7 +661,7 @@ export default function ResearchReport({ analysisResult, ticker }: ResearchRepor
             Calibration panel so the reader sees raw technical readings, then the
             engine's learned interpretation of them. UI-SPEC §B locks this position. */}
         {technical_at_report && (
-          <TechnicalSignalsCard tech={technical_at_report} />
+          <TechnicalSignalsCard tech={technical_at_report} price={market_snapshot?.price ?? null} />
         )}
 
         {/* Engine Calibration — diffusion-engine prior carried by the report */}
